@@ -66,6 +66,12 @@ const KNOWN_BOTS = [
   "CCBot",
   "DuckAssistBot",
   "MistralAI-User",
+  // Ahrefs crawlers: AhrefsSiteAudit is the Site Audit crawler, AhrefsBot the
+  // backlink crawler. Without them they audit the deferred render.
+  "AhrefsSiteAudit",
+  "AhrefsBot",
+  // Google Shopping: ua-parser reads its UA as plain Chrome.
+  "Storebot-Google",
 ];
 
 export const isBot = (req: Request) => {
