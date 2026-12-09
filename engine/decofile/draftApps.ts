@@ -109,38 +109,64 @@ const byDraft = new WeakMap<
   { base: unknown; runtime: Promise<DraftAppRuntime | null> }
 >();
 
+interface DraftAppBuild {
+  runtime: DraftAppRuntime | null;
+  /** False when any app failed to rebuild: the result must not be cached. */
+  complete: boolean;
+}
+
+// `appBlock.adapt` swallows its own errors into a runtime with an empty
+// manifest name, so that counts as a failure too.
+const isFallbackRuntime = (runtime: MergedAppRuntime) =>
+  runtime.manifest?.name === "";
+
 const buildDraftAppRuntime = async <TContext extends BaseContext>(
   { base, draftResolver, draft, published, context }: DraftAppRuntimeOptions<
     TContext
   >,
-): Promise<DraftAppRuntime | null> => {
+): Promise<DraftAppBuild> => {
   const keys = changedAppKeys({
     published: await published(),
     draft,
     resolvers: base.getResolvers(),
   });
-  if (keys.length === 0) return null;
+  if (keys.length === 0) return { runtime: null, complete: true };
 
-  const runtimes = await Promise.all(
+  const settled = await Promise.allSettled(
     keys.map((key) =>
-      draftResolver.resolve<MergedAppRuntime>(
+      draftResolver.resolve<MergedAppRuntime | null>(
         draft[key] as Resolvable,
         context,
         { nullIfDangling: true, propagateOptions: true },
       )
     ),
   );
-  const built = runtimes.filter(Boolean);
-  if (built.length === 0) return null;
+
+  const built: MergedAppRuntime[] = [];
+  let complete = true;
+  settled.forEach((result, index) => {
+    if (result.status === "rejected") {
+      complete = false;
+      console.error(
+        `[fast-preview] rebuilding draft app ${keys[index]} failed`,
+        result.reason,
+      );
+    } else if (result.value && isFallbackRuntime(result.value)) {
+      complete = false;
+    } else if (result.value) {
+      built.push(result.value);
+    }
+  });
+  if (built.length === 0) return { runtime: null, complete };
 
   const { resolvers, resolvables = {} } = built.reduce(mergeRuntimes);
-  return { resolvers, resolvables };
+  return { runtime: { resolvers, resolvables }, complete };
 };
 
 /**
  * Resolvers and resolvables of the apps the draft changes, built against the
- * draft, or null when the draft changes no app (or rebuilding fails — the
- * request then renders with the published apps, as before).
+ * draft, or null when the draft changes no app. Apps that fail to rebuild are
+ * left on their published state for this request and retried on the next one.
  */
 export function draftAppRuntime<TContext extends BaseContext>(
   options: DraftAppRuntimeOptions<TContext>,
@@ -148,10 +174,21 @@ export function draftAppRuntime<TContext extends BaseContext>(
   const cached = byDraft.get(options.draft);
   if (cached?.base === options.base) return cached.runtime;
 
-  const runtime = buildDraftAppRuntime(options).catch((err) => {
-    console.error("[fast-preview] rebuilding draft apps failed", err);
-    return null;
-  });
+  const forget = () => {
+    if (byDraft.get(options.draft)?.runtime === runtime) {
+      byDraft.delete(options.draft);
+    }
+  };
+  const runtime: Promise<DraftAppRuntime | null> = buildDraftAppRuntime(options)
+    .then(({ runtime, complete }) => {
+      if (!complete) forget();
+      return runtime;
+    })
+    .catch((err) => {
+      console.error("[fast-preview] rebuilding draft apps failed", err);
+      forget();
+      return null;
+    });
   byDraft.set(options.draft, { base: options.base, runtime });
   return runtime;
 }
