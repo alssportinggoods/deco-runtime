@@ -218,6 +218,7 @@ export type AsyncResolver<
     context: TContext,
   ): Promise<Resolvable<T, TContext, any>>;
   onBeforeResolveProps?: OnBeforeResolveProps;
+  draftPreview?: boolean;
   type?: string;
 };
 
@@ -228,6 +229,7 @@ export type SyncResolver<
 > = {
   (parent: TParent, context: TContext): Resolvable<T, TContext, any>;
   onBeforeResolveProps?: OnBeforeResolveProps;
+  draftPreview?: boolean;
   type?: string;
 };
 

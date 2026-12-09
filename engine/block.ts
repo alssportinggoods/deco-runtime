@@ -28,6 +28,13 @@ export type BlockModule<
   preview?: Resolver<PreactComponent, TSerializable, any>;
   Preview?: ComponentFunc;
   onBeforeResolveProps?: (props: any, hints: HintNode<any>) => any;
+  /**
+   * Apps only: rebuild this app from a Fast Preview draft that changes its
+   * block (or a block it references). Opt in only when the app function has
+   * no side effects: it runs again per draft, and any module state it writes
+   * would leak into published requests.
+   */
+  draftPreview?: boolean;
 };
 
 export type ModuleOf<TBlock> = TBlock extends Block<

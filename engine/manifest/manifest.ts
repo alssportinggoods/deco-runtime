@@ -67,7 +67,7 @@ export interface DanglingRecover {
 }
 
 // fakeContext is used to allow call resolve outside a request lifecycle
-const newFakeContext = () => {
+export const newFakeContext = () => {
   return {
     request: new Request("http://localhost:8000"),
     context: {
