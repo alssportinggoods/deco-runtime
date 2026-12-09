@@ -78,6 +78,12 @@ export const createBagKey = (description: string): symbol =>
 export const PAGE_DIRTY_KEY: symbol = createBagKey("page-dirty");
 
 /**
+ * Bag key set on requests rendering a Fast Preview draft. Draft output must
+ * never enter shared caches, so cached loaders bypass them when it is set.
+ */
+export const DRAFT_REQUEST_KEY: symbol = createBagKey("draft-request");
+
+/**
  * Bag key for opting in to page-level CDN caching.
  * App middlewares (e.g., VTEX) should set this when the page
  * is safe to cache (anonymous segment, user not logged in, etc.).

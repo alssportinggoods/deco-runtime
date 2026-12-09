@@ -24,6 +24,7 @@ import type { DebugProperties } from "../utils/vary.ts";
 import type { HttpContext } from "./handler.ts";
 import {
   applyProps,
+  DRAFT_REQUEST_KEY,
   type FnContext,
   type FnProps,
   gateKeeper,
@@ -220,9 +221,12 @@ const wrapLoader = (
       const isCacheKeyNull = cacheKeyValue === null;
       const isCacheNoStore = mode === "no-store";
       const isCacheNoCache = mode === "no-cache";
+      // Drafts render apps rebuilt from unpublished props, so a cached entry is
+      // stale for them and their output must never be shared.
+      const isDraftRequest = ctx.bag?.has(DRAFT_REQUEST_KEY) === true;
 
       const bypassCache = isCacheNoStore || isCacheNoCache ||
-        isCacheKeyNull || isCacheDisabled;
+        isCacheKeyNull || isCacheDisabled || isDraftRequest;
 
       try {
         // Should skip cache

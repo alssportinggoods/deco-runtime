@@ -148,6 +148,7 @@ export const buildRuntime = <
           ? compose(...middlewares, blockResolver)
           : blockResolver;
         composed.onBeforeResolveProps = mod.onBeforeResolveProps;
+        composed.draftPreview = mod.draftPreview;
         composed.type = blk.type;
         return composed;
       },
