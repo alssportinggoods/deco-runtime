@@ -2,7 +2,7 @@
 import { join, toFileUrl } from "@std/path";
 import type { ImportMap } from "../blocks/mod.ts";
 import type { RequestState } from "../blocks/utils.tsx";
-import { buildImportMap } from "../blocks/utils.tsx";
+import { buildImportMap, DRAFT_REQUEST_KEY } from "../blocks/utils.tsx";
 import type { DecoContext } from "../deco.ts";
 import { Context } from "../deco.ts";
 import { context as otelContext } from "../deps.ts";
@@ -18,9 +18,13 @@ import {
   resolveDraftForRequest,
   setDecoSiteHost,
 } from "../engine/decofile/draft.ts";
+import { draftAppRuntime } from "../engine/decofile/draftApps.ts";
 import { fromJSON } from "../engine/decofile/fetcher.ts";
 import { DRAFT_PREVIEW_KEY } from "./draftBadge.ts";
-import { siteNameFromEnv } from "../engine/manifest/manifest.ts";
+import {
+  newFakeContext,
+  siteNameFromEnv,
+} from "../engine/manifest/manifest.ts";
 import { randomSiteName } from "../engine/manifest/utils.ts";
 import { newContext, type PreactComponent, type Resolvable } from "../mod.ts";
 import { observe } from "../observability/observe.ts";
@@ -234,13 +238,24 @@ export class Deco<TAppManifest extends AppManifest = AppManifest> {
 
     const liveContext = this.ctx;
     const request = forceHttps(req);
+    const url = new URL(request.url);
+
+    // Create a new request context
+    liveContext.request = {};
+
+    liveContext.request.url = request.url;
+    liveContext.request.method = request.method;
+    liveContext.request.pathname = url.pathname;
+    liveContext.request.userAgent = request.headers.get("user-agent") ||
+      undefined;
+    liveContext.request.correlationId = correlationId;
 
     state.release = liveContext.release!;
     const response = {
       headers: new Headers(defaultHeaders),
       status: undefined,
     };
-    state.url = new URL(request.url);
+    state.url = url;
     state.response = response;
     state.bag = new WeakMap();
     state.vary = vary();
@@ -269,6 +284,17 @@ export class Deco<TAppManifest extends AppManifest = AppManifest> {
       const draftProvider = fromJSON(draftDecofile);
       state.release = draftProvider;
       activeResolver = resolver.with({ release: draftProvider });
+      // Apps are installed from the published release; rebuild the ones this
+      // draft changes so their state (and every loader closed over it) previews.
+      const draftApps = await draftAppRuntime({
+        base: resolver,
+        draftResolver: activeResolver,
+        draft: draftDecofile,
+        published: () => liveContext.release!.state(),
+        context: newFakeContext(),
+      });
+      if (draftApps) activeResolver = activeResolver.with(draftApps);
+      state.bag.set(DRAFT_REQUEST_KEY, true);
       // A draft shares the published URL — it must never be cached or indexed.
       // `shouldCache = false` drives the framework's cache decision to
       // `no-store` (see applyPageCacheDecision); noindex keeps a leaked draft

@@ -98,4 +98,20 @@ Deno.test("isBot", async (t) => {
     assertEquals(isBot(req({ ua: MOBILE_UA })), false);
     assertEquals(isBot(req({})), false);
   });
+
+  await t.step("flags Storebot-Google, which ua-parser reads as Chrome", () => {
+    const ua =
+      "Mozilla/5.0 (X11; Linux x86_64; Storebot-Google/1.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36";
+    assertEquals(isBot(req({ ua })), true);
+  });
+
+  await t.step("flags Ahrefs crawlers", () => {
+    assertEquals(
+      isBot(req({
+        ua:
+          "Mozilla/5.0 (compatible; AhrefsBot/7.0; +http://ahrefs.com/robot/)",
+      })),
+      true,
+    );
+  });
 });

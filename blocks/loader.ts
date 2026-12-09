@@ -24,6 +24,7 @@ import type { DebugProperties } from "../utils/vary.ts";
 import type { HttpContext } from "./handler.ts";
 import {
   applyProps,
+  DRAFT_REQUEST_KEY,
   type FnContext,
   type FnProps,
   gateKeeper,
@@ -220,9 +221,12 @@ const wrapLoader = (
       const isCacheKeyNull = cacheKeyValue === null;
       const isCacheNoStore = mode === "no-store";
       const isCacheNoCache = mode === "no-cache";
+      // Drafts render apps rebuilt from unpublished props, so a cached entry is
+      // stale for them and their output must never be shared.
+      const isDraftRequest = ctx.bag?.has(DRAFT_REQUEST_KEY) === true;
 
       const bypassCache = isCacheNoStore || isCacheNoCache ||
-        isCacheKeyNull || isCacheDisabled;
+        isCacheKeyNull || isCacheDisabled || isDraftRequest;
 
       try {
         // Should skip cache
@@ -308,7 +312,16 @@ const wrapLoader = (
             new Response(jsonStringEncoded, {
               headers: Object.fromEntries(headerPairs),
             }),
-          ).catch((error) => logger.error(`loader error ${error}`));
+          ).catch((error) =>
+            logger.error(`loader error ${error}`, {
+              loader,
+              cacheKey: cacheKeyValue,
+              error: {
+                message: error.message,
+                stack: error.stack,
+              },
+            })
+          );
 
           return json;
         };
@@ -336,13 +349,41 @@ const wrapLoader = (
                 if (!acquired) return;
                 return bgFlights.do(request.url, callHandlerAndCache);
               })
-              .catch((error) => logger.error(`loader error ${error}`));
+              .catch((error) =>
+                logger.error(`loader error ${error}`, {
+                  loader,
+                  cacheKey: cacheKeyValue,
+                  error: {
+                    message: error.message,
+                    stack: error.stack,
+                  },
+                })
+              );
           } else {
             status = "hit";
             stats.cache.add(1, { status, loader });
           }
 
-          return await matched.json();
+          try {
+            return await matched.json();
+          } catch (e) {
+            const err = e as Error;
+            logger.error(
+              `Failed to parse cached response, falling back to handler: ${err}`,
+              {
+                loader,
+                cacheKey: cacheKeyValue,
+                error: {
+                  message: err.message,
+                  stack: err.stack,
+                },
+                body: await matched.text().catch(() => "failed to get body"),
+              },
+            );
+            status = "miss";
+            stats.cache.add(1, { status, loader });
+            return await callHandlerAndCache();
+          }
         };
 
         return await flights.do(request.url, staleWhileRevalidate);
